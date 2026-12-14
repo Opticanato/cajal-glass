@@ -415,3 +415,34 @@ if bg_drag.dragged() && moved_far {
 - [ ] Keep Row 2 flat (`25 px`), baseline-locked via `paint_baseline_text`, and free of nested `ui.horizontal(...)` calls.
 - [ ] Use `Sense::click_and_drag()` on every pod button/swatch and a `5.0 px` drag threshold on OS window dragging.
 - [ ] Dedicate `[ F ]` to Fit-to-View, `[ F1 ]` to the shortcut guide, and `Right-Drag` / `Space + Drag` to canvas panning.
+- [ ] Anchor centered cards and corner HUDs via `show_stable_centered_area` / `show_stable_anchored_area` (`LEFT_TOP` + cached-size hysteresis) rather than `egui::Area::pivot(...)`, and test at fractional DPI (`1.25×`, `1.75×`).
+- [ ] Center multi-button CTA rows inside splash cards/modals via `centered_lead_space` instead of bare `ui.horizontal(...)`.
+
+---
+
+## 7. Fractional-DPI & Layout Stability Lessons (from **Outline / Lamina AG**)
+
+Porting **Outline (Lamina AG)** onto a centered two-row studio UI uncovered four subtle `egui 0.29` layout traps that are invisible at `1.0×`/`2.0×` scaling or static frames, but immediately noticeable during live interaction on fractional-DPI Linux/Wayland desktops (e.g., GNOME `125%` / `1.25×` on 1440p/4K monitors):
+
+### Lesson A: Never Use Non-`LEFT_TOP` `egui::Area::pivot(...)` with `fixed_pos(...)`
+In `egui 0.29`, `Area::new(id).pivot(Align2::CENTER_CENTER).fixed_pos(center)` (or `Align2::RIGHT_BOTTOM` for corner HUDs) computes `left_top = pivot_pos - pivot * prev_size`, rounds to physical pixels, adds `pivot * prev_size` back into `pivot_pos`, and writes `content_ui.min_size()` back at frame end. On fractional DPI scales (`1.25×`, `1.75×`), IEEE-754 rounding makes `area.min.y` ping-pong by `±0.000031 pt` every frame.
+
+Because `eframe` is reactive, the UI looks frozen when the mouse is idle—then on every `PointerMoved` event, any text line landing on a `.5` physical-pixel boundary (for example, `inner_margin = 22.0` → `22 × 1.25 = 27.5 px`) **visibly bounces up and down by ±1 full physical pixel** while the surrounding card frame and sibling lines stay rock-solid!
+
+**Solution (provided in `src/lib.rs`):**
+- Use [`show_stable_centered_area`] / [`show_stable_anchored_area`], which always keep `egui::Area` on its default `LEFT_TOP` pivot (`0.0, 0.0`), compute integer-rounded `top_left` from `bounds` + a cached size, and apply a `> 0.5 pt` hysteresis deadband before updating the cached size.
+- Prefer card `inner_margin` values that are multiples of `4.0` (`16.0`, `20.0`, `24.0`) so margins land on whole physical pixels at both `1.25×` and `1.5×`.
+
+### Lesson B: Always Run a Headless Multi-DPI Glyph Tessellation Test
+Checking `Ui` rects only at `pixels_per_point = 1.0` or `2.0` will **not** catch fractional-DPI glyph snapping bugs. Add a `< 50 ms` unit test that:
+1. Sweeps `ctx.set_pixels_per_point(ppp)` across `[1.0, 1.25, 1.5, 1.75, 2.0]` and both even & odd viewport heights (`899`, `900`, `901`, `902`).
+2. Injects `egui::Event::PointerMoved(...)` across frames `0..8`.
+3. Calls `ctx.tessellate(vec![text_shape], ppp)` and asserts **exact equality** on both `Shape::Text.pos` and the first vertex's `pos.y` once settled (`frame >= 3`).
+
+### Lesson C: Lock Contextual Row 2 Height + Measure Invisibly on Frame 1
+When Row 2 swaps between 10–16 contextual modes (radio groups, sliders, combo boxes, color chips), even a 1–2 px height delta shifts the specimen canvas beneath it, and naive two-frame width caching flashes Row 2 on the left on frame 1.
+- Use [`centered_fixed_row`] (fixed `row_h`, invisible off-layout frame-1 probe via `UiBuilder::new().invisible()`, graceful wrap fallback when narrower than `available_width`).
+- Guard it with a headless mode-sweep test asserting constant `(toolbar_max_y, central_panel_min_y)` across every submenu/tool combination.
+
+### Lesson D: Explicitly Center Multi-Button CTA Rows Inside Centered Cards
+`ui.vertical_centered(...)` centers individual labels, but a nested `ui.horizontal(...)` containing two fixed-width buttons (e.g., `Open Micrograph` + `Try Sample Cell`) stays left-justified inside the card. Compute integer-rounded leading space via [`centered_lead_space(ui.available_width(), &[w1, w2], gap)`] and assert button-group midpoint symmetry (`|btn_center_x - card_center_x| <= 1.5`) in headless tests.

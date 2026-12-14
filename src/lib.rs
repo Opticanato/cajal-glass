@@ -3,7 +3,8 @@
 //! Pioneered in Inotation v0.4.4 by Juan Alejandro Oliva Trejo.
 
 use egui::{
-    Align2, Color32, Context, FontFamily, FontId, Pos2, Rect, Rounding, Sense, Stroke, Vec2,
+    Align, Align2, Color32, Context, FontFamily, FontId, Id, InnerResponse, Layout, Order, Pos2,
+    Rect, Rounding, Sense, Stroke, Vec2,
 };
 
 /// Standard 5 categorical Cajal colors (`1..=5`), plus `6` White and `7` Black.
@@ -501,6 +502,155 @@ pub fn render_wing_window_controls(
     resp.response.rect
 }
 
+/// Shows a floating `egui::Area` anchored inside `bounds` (e.g., `CENTER_CENTER` for splash cards
+/// or `RIGHT_BOTTOM` for zoom/status HUDs) while avoiding `egui::Area::pivot(...)` 1-ULP
+/// ping-pong oscillations on fractional DPI scales (`1.25×`, `1.5×`, `1.75×`).
+///
+/// Internally, the area is always positioned with a `LEFT_TOP` pivot at integer-rounded
+/// coordinates computed from a hysteresis-cached size (`> 0.5 pt` update deadband), ensuring
+/// bit-for-bit identical glyph tessellation across reactive mouse-move repaints.
+pub fn show_stable_anchored_area<R>(
+    ctx: &Context,
+    id: Id,
+    anchor: Align2,
+    bounds: Rect,
+    inset: Vec2,
+    est_size: Vec2,
+    order: Order,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> InnerResponse<R> {
+    let size_id = id.with("cajal_stable_size");
+    let cached_sz: Option<Vec2> = ctx.data(|d| d.get_temp(size_id));
+    let sz = cached_sz.unwrap_or(est_size);
+
+    let x = match anchor.x() {
+        Align::Min => bounds.min.x + inset.x,
+        Align::Center => bounds.center().x - sz.x * 0.5 + inset.x,
+        Align::Max => bounds.max.x - inset.x - sz.x,
+    };
+    let y = match anchor.y() {
+        Align::Min => bounds.min.y + inset.y,
+        Align::Center => bounds.center().y - sz.y * 0.5 + inset.y,
+        Align::Max => bounds.max.y - inset.y - sz.y,
+    };
+    let top_left = Pos2::new(x.round(), y.round());
+
+    let resp = egui::Area::new(id)
+        .order(order)
+        .fixed_pos(top_left)
+        .show(ctx, add_contents);
+
+    let measured = resp.response.rect.size().round();
+    if measured.x > 1.0
+        && measured.y > 1.0
+        && cached_sz.map_or(true, |prev| {
+            (measured.x - prev.x).abs() > 0.5 || (measured.y - prev.y).abs() > 0.5
+        })
+    {
+        ctx.data_mut(|d| d.insert_temp(size_id, measured));
+        ctx.request_repaint();
+    }
+    resp
+}
+
+/// Convenience wrapper around [`show_stable_anchored_area`] for centered splash cards and modal
+/// overlays that must stay rock-solid under fractional display scaling (`1.25×`, `1.75×`).
+pub fn show_stable_centered_area<R>(
+    ctx: &Context,
+    id: Id,
+    bounds: Rect,
+    est_size: Vec2,
+    order: Order,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> InnerResponse<R> {
+    show_stable_anchored_area(
+        ctx,
+        id,
+        Align2::CENTER_CENTER,
+        bounds,
+        Vec2::ZERO,
+        est_size,
+        order,
+        add_contents,
+    )
+}
+
+/// Renders a fixed-height horizontally centered contextual toolbar row without frame-1 left flash
+/// or vertical height jitter across mode switches.
+///
+/// On the first frame for a given `id`, the row is measured inside an invisible off-layout child
+/// `Ui` before painting. If the measured width exceeds `ui.available_width()`, it falls back
+/// gracefully to `ui.horizontal_wrapped`.
+pub fn centered_fixed_row(
+    ui: &mut egui::Ui,
+    id: Id,
+    row_h: f32,
+    mut add_contents: impl FnMut(&mut egui::Ui),
+) {
+    let avail = ui.available_width();
+    let prev_w: Option<f32> = ui.ctx().data(|d| d.get_temp(id));
+    let w = match prev_w {
+        Some(w) => w,
+        None => {
+            let mut probe = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt((id, "_cajal_measure"))
+                    .invisible()
+                    .max_rect(Rect::from_min_size(
+                        ui.cursor().min,
+                        Vec2::new(avail.max(2000.0), row_h),
+                    ))
+                    .layout(Layout::left_to_right(Align::Center)),
+            );
+            let inner = probe.horizontal(|ui| {
+                add_contents(ui);
+            });
+            let measured_w = inner.response.rect.width();
+            ui.ctx().data_mut(|d| d.insert_temp(id, measured_w));
+            measured_w
+        }
+    };
+
+    if w <= avail + 1.0 {
+        let lead = ((avail - w) * 0.5).max(0.0).round();
+        let (outer_rect, _) = ui.allocate_exact_size(Vec2::new(avail, row_h), Sense::hover());
+        let child_rect = Rect::from_min_max(
+            Pos2::new(outer_rect.min.x + lead, outer_rect.min.y),
+            outer_rect.max,
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(child_rect)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        let inner = child.horizontal(|ui| {
+            add_contents(ui);
+        });
+        let measured_w = inner.response.rect.width();
+        if prev_w.map_or(true, |p| (p - measured_w).abs() > 0.5) {
+            ui.ctx().data_mut(|d| d.insert_temp(id, measured_w));
+            if prev_w.is_some() {
+                ui.ctx().request_repaint();
+            }
+        }
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            add_contents(ui);
+        });
+    }
+}
+
+/// Computes integer-rounded leading horizontal space to center a fixed-width button/CTA group
+/// inside a container of width `avail_width` (e.g., splash card or dialog footer buttons).
+pub fn centered_lead_space(avail_width: f32, item_widths: &[f32], gap: f32) -> f32 {
+    if item_widths.is_empty() {
+        return 0.0;
+    }
+    let items_sum: f32 = item_widths.iter().copied().sum();
+    let gaps = (item_widths.len().saturating_sub(1) as f32) * gap.max(0.0);
+    ((avail_width - (items_sum + gaps)) * 0.5).max(0.0).round()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -590,5 +740,187 @@ mod tests {
             left_rect = render_wing_window_controls(ctx, Color32::from_rgb(0, 229, 255), false, true);
         });
         assert!(left_rect.left() >= 15.0 && left_rect.right() <= 110.0);
+    }
+
+    #[test]
+    fn stable_centered_area_has_zero_fractional_dpi_jitter() {
+        for &ppp in &[1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+            for &win_h in &[885.0_f32, 899.0, 900.0, 901.0, 902.0, 1152.0] {
+                let ctx = Context::default();
+                ctx.set_pixels_per_point(ppp);
+                let mut settled: Option<(Pos2, f32)> = None;
+
+                for frame in 0..8 {
+                    let mut raw = egui::RawInput::default();
+                    raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, win_h)));
+                    raw.time = Some(frame as f64 * 0.05);
+                    raw.events.push(egui::Event::PointerMoved(Pos2::new(
+                        120.0 + frame as f32 * 15.0,
+                        200.0,
+                    )));
+                    let out = ctx.run(raw, |ctx| {
+                        let bounds = Rect::from_min_max(
+                            Pos2::new(0.0, 74.0),
+                            Pos2::new(1440.0, win_h),
+                        );
+                        show_stable_centered_area(
+                            ctx,
+                            Id::new("test_splash_card"),
+                            bounds,
+                            Vec2::new(430.0, 260.0),
+                            Order::Middle,
+                            |ui| {
+                                egui::Frame::none()
+                                    .inner_margin(egui::Margin::same(22.0))
+                                    .show(ui, |ui| {
+                                        ui.set_width(386.0);
+                                        ui.vertical_centered(|ui| {
+                                            ui.label(egui::RichText::new("Splash Title").size(26.0).strong());
+                                            ui.label("Subtitle line");
+                                        });
+                                        ui.add_space(12.0);
+                                        ui.horizontal(|ui| {
+                                            let gap = 10.0;
+                                            let lead = centered_lead_space(
+                                                ui.available_width(),
+                                                &[175.0, 155.0],
+                                                gap,
+                                            );
+                                            ui.spacing_mut().item_spacing.x = gap;
+                                            if lead > 0.0 {
+                                                ui.add_space(lead);
+                                            }
+                                            let _ = ui.add(
+                                                egui::Button::new("Primary")
+                                                    .min_size(Vec2::new(175.0, 34.0)),
+                                            );
+                                            let _ = ui.add(
+                                                egui::Button::new("Secondary")
+                                                    .min_size(Vec2::new(155.0, 34.0)),
+                                            );
+                                        });
+                                    });
+                            },
+                        );
+                    });
+
+                    if frame < 3 {
+                        continue;
+                    }
+                    let title_shape = out.shapes.iter().find_map(|cs| match &cs.shape {
+                        egui::Shape::Text(ts) if ts.galley.text() == "Splash Title" => {
+                            Some((ts.pos, cs.clone()))
+                        }
+                        _ => None,
+                    });
+                    let (tpos, cs) = title_shape.expect("Splash Title should render");
+                    let prims = ctx.tessellate(vec![cs], ppp);
+                    let glyph_y = prims
+                        .iter()
+                        .find_map(|p| match &p.primitive {
+                            egui::epaint::Primitive::Mesh(m) => m.vertices.first().map(|v| v.pos.y),
+                            _ => None,
+                        })
+                        .expect("Splash Title glyph mesh should exist");
+                    match settled {
+                        None => settled = Some((tpos, glyph_y)),
+                        Some((exp_pos, exp_gy)) => {
+                            assert_eq!(
+                                tpos, exp_pos,
+                                "text pos drifted at ppp={ppp}, win_h={win_h}, frame={frame}"
+                            );
+                            assert_eq!(
+                                glyph_y, exp_gy,
+                                "glyph mesh y drifted at ppp={ppp}, win_h={win_h}, frame={frame}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stable_anchored_area_locks_bottom_right_corner() {
+        for &ppp in &[1.25_f32, 1.75] {
+            let ctx = Context::default();
+            ctx.set_pixels_per_point(ppp);
+            let bounds = Rect::from_min_max(Pos2::new(0.0, 74.0), Pos2::new(1440.0, 901.0));
+            let mut settled_rect: Option<Rect> = None;
+
+            for frame in 0..7 {
+                let mut raw = egui::RawInput::default();
+                raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 901.0)));
+                raw.events.push(egui::Event::PointerMoved(Pos2::new(
+                    50.0 + frame as f32 * 20.0,
+                    300.0,
+                )));
+                let mut rect = Rect::NOTHING;
+                let _ = ctx.run(raw, |ctx| {
+                    rect = show_stable_anchored_area(
+                        ctx,
+                        Id::new("test_zoom_hud"),
+                        Align2::RIGHT_BOTTOM,
+                        bounds,
+                        Vec2::new(12.0, 10.0),
+                        Vec2::new(180.0, 28.0),
+                        Order::Middle,
+                        |ui| {
+                            ui.label("1024×768 · 100%");
+                        },
+                    )
+                    .response
+                    .rect;
+                });
+                if frame >= 3 {
+                    assert!(rect.max.x <= bounds.max.x - 10.0);
+                    assert!(rect.max.y <= bounds.max.y - 8.0);
+                    match settled_rect {
+                        None => settled_rect = Some(rect),
+                        Some(exp) => assert_eq!(rect, exp, "corner HUD drifted at ppp={ppp}"),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn centered_fixed_row_preserves_height_across_modes() {
+        let ctx = Context::default();
+        let mut expected_max_y: Option<f32> = None;
+        for (mode, labels) in [
+            (0u8, vec!["Sketch", "Style"]),
+            (1u8, vec!["Fill", "Brush", "Eraser", "Annotate", "Compare"]),
+        ] {
+            for frame in 0..2 {
+                let mut raw = egui::RawInput::default();
+                raw.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 200.0)));
+                let mut bar_max_y = 0.0_f32;
+                let _ = ctx.run(raw, |ctx| {
+                    egui::TopBottomPanel::top("test_tb").show(ctx, |ui| {
+                        centered_fixed_row(ui, Id::new(("test_row", mode)), 28.0, |ui| {
+                            for lbl in &labels {
+                                let _ = ui.button(*lbl);
+                            }
+                        });
+                        bar_max_y = ui.max_rect().max.y;
+                    });
+                });
+                match expected_max_y {
+                    None => expected_max_y = Some(bar_max_y),
+                    Some(exp) => assert_eq!(
+                        bar_max_y, exp,
+                        "toolbar row height shifted on mode={mode} frame={frame}"
+                    ),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn centered_lead_space_math_is_exact_and_clamped() {
+        assert_eq!(centered_lead_space(386.0, &[175.0, 155.0], 10.0), 23.0);
+        assert_eq!(centered_lead_space(200.0, &[175.0, 155.0], 10.0), 0.0);
+        assert_eq!(centered_lead_space(300.0, &[], 10.0), 0.0);
     }
 }
