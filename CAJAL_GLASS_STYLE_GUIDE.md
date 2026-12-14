@@ -13,8 +13,9 @@ Traditional desktop toolkits wrap scientific software in thick grey toolbars, mu
 
 1. **Specimen First (Full-Bleed Darkfield / Archival Canvas)**
    The canvas owns `100%` of the window (`y = 0..height`). Controls float gently at the top edge as a compact, translucent-feel capsule rather than boxing the image inside rigid chrome.
-2. **Chromatic Echo (`active_ui_color_channel` → Accent)**
-   Instead of a static corporate blue, the entire HUD subtle-echoes the scientist's active working ink/label channel (`Cyan`, `Pink`, `Lime`, `Purple`, `Amber`) on hairline borders, active chips, slider knobs, and the close `×` glyph—giving instant peripheral awareness of the active channel without reading a label.
+2. **Chromatic Echo (Optional for Drawing/Segmentation) vs. Single Highlight Accent**
+   - *Imaging / annotation / segmentation apps* bind the active working ink or mask channel (`Cyan`, `Pink`, `Lime`, `Purple`, `Amber`, `White`, `Black`) to `ui_accent` on hairline borders, active tiles, slider knobs, and the close `×` glyph—giving instant peripheral awareness of the active channel without reading a label.
+   - *Analytical / statistical / viewer apps* (such as **ALEPH v0.7**) do **not** need color swatches in Row 1; any single crisp highlight accent works (optionally selectable inside `Menu`), keeping Row 1 spacious and distraction-free.
 3. **High-Contrast Legibility Over Decorative Fluff**
    Labels, numeric readouts, and shortcut brackets stay crisp white (`Dark Void`) or deep charcoal (`Light Archival`) at all times—never low-contrast pastel grey text on dark backgrounds.
 4. **Frameless Hardware Minimalism**
@@ -33,10 +34,10 @@ flowchart TB
     subgraph Header["Pinned Top Header Band (y = 12 px, zero vertical titlebar loss)"]
       direction LR
       WingL["Left Wing\n(optional × − □ at x=16, y=24)"]
-      subgraph Pod["Centered Floating HUD Pod (14 px radius · ~80% width, max 1160 px)"]
+      subgraph Pod["Centered Floating HUD Pod (14 px radius · ~78-80% width, max 1160 px · zero internal divider lines)"]
         direction TB
-        R1["Row 1 (28 px): [● Menu]  <--pad-->  [Tool Tiles]  <--pad-->  [Color Swatches]  <--pad-->  [Fit [ F ]] [Help [ F1 ]]"]
-        R2["Row 2 (25 px): [Tool [ Key ] · Live?]   [Label + Slider + Value]   [Metric + Slider + Value]   [Contextual Pills]"]
+        R1["Row 1 (28 px): [● Menu]  <--air-->  [28×28 Vector Icon Tiles]  <--air-->  [Optional Swatches]  <--air-->  [Action [ Key ]] [Help [ F1 ]]"]
+        R2["Row 2 (25 px, centered): [Active Icon [ Key ]]   [Surgical Contextual Controls for ONLY the Active Row 1 Icon]"]
       end
       WingR["Right Wing\n(default − □ × at right-16, y=24)"]
     end
@@ -50,9 +51,12 @@ flowchart TB
 | Window corner rounding | `16.0 px` (`0.0` if maximized) | Painted via `CentralPanel` + foreground perimeter stroke `screen.shrink(0.6)` |
 | Pod corner rounding | `14.0 px` | `Margin::symmetric(16.0, 10.0)` inner padding |
 | Pod vertical anchor | `y = 12.0 px` (pinned) | Reserving `wing_pad` (`112 px` if width `>= 1120`, else `96 px`) per side |
-| Tool tile hitbox | `28 × 28 px` | Rounding `8.0 px`; active outer halo `rect.expand(2.5)` @ rounding `10.0 px` |
-| Color swatch hitbox | `24 × 24 px` | Active: `r = 11.2` fill + `r = 12.2` pod-bg cutout gap (`1.8 px`) + `r = 13.6` accent ring (`2.0 px`); Idle: `r = 9.5` (`10.6` hover) |
-| Row 2 items & pills | `25.0 px` height | Rounding `7.0 px`; width `(text_w + 18.0).max(48.0)` |
+| Tool tile hitbox | `28 × 28 px` | Rounding `8.0 px`; active filled outer halo `rect.expand(2.5)` @ rounding `10.0 px` (`alpha 70` dark / `55` light) |
+| `[● Menu]` handle | `28.0 px` tall, **no resting box** | Glowing orb (`r = 6.4` halo + `r = 4.1` core) + monospace `Menu`; soft accent wash (`alpha 28`) on hover only |
+| Internal pod dividers | **None (`0 px`)** | Never draw vertical pipes or a horizontal rule between Row 1 and Row 2—use pure air (`8.0 px` vertical gap) |
+| Color swatch hitbox *(optional)* | `24 × 24 px` | Only in Row 1 for drawing/segmentation apps. Active: `r = 11.2` fill + `r = 12.2` cutout gap + `r = 13.6` accent ring; Idle: `r = 9.5` (`10.6` hover) |
+| Row 2 items & pills | `25.0 px` height, **horizontally centered** | Strictly contextual to the active Row 1 icon. Rounding `7.0 px`; width `(text_w + 18.0).max(48.0)` |
+| Empty canvas state | **Pure void typography** | Centered `42 px` monospace title + concise `16.5 px` centered shortcut lines (+ optional unboxed floating pills); never heavy onboarding boxes |
 | Slider track & knob | `78.0 px` lever, `7.0 px` track, `7.0 px` knob (`8.0 px` active) | `6.0 px` internal gap between label, track, and monospace value |
 | Wing window controls | `24 × 24 px` glyphs, `4.0 px` gap | Anchored at `y = 24.0 px` (exact Row 1 center!), `16 px` (`12 px` compact) outer inset |
 
@@ -93,7 +97,7 @@ flowchart TB
 ## 4. Critical Engineering Rules (Hard-Won `egui` Lessons)
 
 > [!IMPORTANT]
-> These four implementation rules are what separate a sloppy prototype from a pixel-locked, silky-smooth app. Keep all four when porting **Cajal Glass** to segmentation or other scientific tools.
+> These implementation rules are what separate a sloppy prototype from a pixel-locked, silky-smooth app. Rules 1–4 originated in **Inotation**; Rules 5–7 were learned directly while porting **Cajal Glass** to a multi-view statistical workbench (**ALEPH v0.7**).
 
 ### Rule 1: Never Nest `ui.horizontal` Inside a Fixed-Height Row
 In `egui 0.29`, `ui.horizontal(...)` and `ui.horizontal_wrapped(...)` initialize their strip with `initial_size.y = interact_size.y` (`18.0 px`). When a parent row already has `25.0 px`-tall elements and a child opens `ui.horizontal(...)`, `egui` centers the `18.0 px` box inside `25.0` and pushes taller children downward by `3.5 pt`, expanding the row to `28.5`, pushing the *next* nested `ui.horizontal` down another `1.75 pt`—creating a visible vertical staircase!
@@ -113,6 +117,26 @@ If the pod container registers a background `Sense::drag()` area for moving the 
 ### Rule 4: Uniform `[ KEY ]` Grammar + Non-Intrusive `F1` Overlay
 - Always format shortcuts cleanly with inner breathing room: **`Circle [ E ]`**, **`Flip [ Tab ]`**, **`Fit [ F ]`**, **`Help [ F1 ]`**.
 - Keep `Left`, `Right` (`− □ ×` / `× − □`), and `Light/Dark` persisted in `~/.config/<app>/prefs.json` via `#[serde(default)]`.
+
+### Rule 5: Never Use `ui.menu_button` Inside the Draggable HUD Pod
+Standard `egui::Ui::menu_button(...)` registers only `Sense::click()` (triggering Rule 3's drag-swallow jitter over a draggable pod) and spawns default grey OS-style popup chrome that breaks the Cajal Glass look.
+
+**Solution:** Trigger popovers with `draw_brand_menu_handle`, `draw_icon_tile`, or `draw_pill_button` (all `Sense::click_and_drag()`), track an `ActivePopover` enum in app state, and render each popover in an `egui::Area` (`Order::Foreground`) styled with `glass_popup_frame(accent, light_mode)`. Dismiss on `Esc` or outside primary click while ignoring clicks inside the popover, any nested sub-popup (e.g. a color picker), and the HUD pod itself.
+
+### Rule 6: Wire Frameless Edge-Resizing, `apply_cajal_visuals`, and a `contrast_ink` Audit
+Setting `.with_decorations(false)` strips OS resize borders, and legacy content views often harbor default `egui` grey widgets or hardcoded `Color32::WHITE` text on accent buttons (which becomes illegible on bright Cyan, Lime, or Amber fills).
+
+**Solution:**
+- Call `handle_frameless_window_chrome(ctx, top_pod_rect, win_ctrl_rect)` at the top of `App::update` and `paint_rounded_window_rim(ctx, accent, light_mode)` at the end.
+- Call `apply_cajal_visuals(ctx, accent, light_mode)` whenever polarity or accent changes so checkboxes, combos, text boxes, and scrollbars across the host app harmonize with Dark Void / Light Archival.
+- Replace docked bottom status bars with `render_floating_toast(...)` anchored directly beneath `top_pod_rect`.
+- Audit all accent-filled buttons in existing views to use `contrast_ink(accent)` instead of hardcoded white/black.
+- Use explicit `_f32` suffixes on `Stroke::new(1.0_f32, ...)` (avoids Rust's `float_literal_f32_fallback` lint) and `ui.allocate_new_ui(UiBuilder::new().max_rect(...))` in `egui 0.29` (instead of deprecated `allocate_ui_at_rect`).
+
+### Rule 7: Guard Minimum-Width Centering With a Headless `egui` Geometry Test
+At minimum window widths (e.g., `960 × 640`, where `wing_pad = 96 px` leaves `768 px` for the pod), an unmeasured Row 2 that overflows by even `20 px` silently expands the `egui::Area` rightwards, pulling the pod off-center and risking wing-control collisions.
+
+**Solution:** Pre-measure Row 1 and Row 2 widths before laying out horizontal air, and add a headless `egui::Context::run` unit test verifying `(pod_rect.center().x - w * 0.5).abs() < 2.0` and `!pod_rect.intersects(win_ctrl_rect)` at both wide (`1440 × 900`) and minimum (`960 × 640`) sizes for both Left and Right window controls.
 
 ---
 
@@ -408,10 +432,13 @@ if bg_drag.dragged() && moved_far {
 
 ---
 
-## 6. Checklist for Adopting **Cajal Glass** in Your Next App (e.g., Segmentation)
+## 6. Checklist for Adopting **Cajal Glass** in Your Next App
 - [ ] Start with `.with_decorations(false).with_transparent(true)` and `clear_color = [0.0; 4]`.
-- [ ] Tie the active segmentation class (`1..=5` Cajal channel or `6/7` White/Black) directly to `ui_accent(channel, light_mode)`.
-- [ ] Reserve `112 px` outer wings (`96 px` below `1120 px`) so the centered pod and `− □ ×` / `× − □` controls never collide.
-- [ ] Keep Row 2 flat (`25 px`), baseline-locked via `paint_baseline_text`, and free of nested `ui.horizontal(...)` calls.
-- [ ] Use `Sense::click_and_drag()` on every pod button/swatch and a `5.0 px` drag threshold on OS window dragging.
-- [ ] Dedicate `[ F ]` to Fit-to-View, `[ F1 ]` to the shortcut guide, and `Right-Drag` / `Space + Drag` to canvas panning.
+- [ ] Wire `handle_frameless_window_chrome`, `paint_rounded_window_rim`, and `apply_cajal_visuals` (all provided in `cajal-glass`).
+- [ ] Keep Row 1 icon-first (`draw_brand_menu_handle` + `28 × 28 px` `draw_icon_tile` + right utility pills) with **zero internal divider lines**.
+- [ ] Include Row-1 color swatches (`draw_color_dot`) **only** if color channels are a primary domain tool (annotation, segmentation masks); otherwise use any single highlight accent (optionally selectable in `Menu`).
+- [ ] Keep Row 2 flat (`25 px`), **horizontally centered**, baseline-locked (`paint_flat_mono_badge` / `paint_baseline_text`), free of nested `ui.horizontal(...)`, and strictly contextual to the active Row 1 icon.
+- [ ] Reserve `112 px` outer wings (`96 px` below `1120 px`) and add a headless `egui::Context::run` test proving centering & zero wing-control overlap at both wide (`1440 × 900`) and minimum (`960 × 640`) viewports.
+- [ ] Replace `ui.menu_button` inside the pod with `Sense::click_and_drag()` triggers + `Order::Foreground` `glass_popup_frame` areas, and replace docked bottom status bars with `render_floating_toast`.
+- [ ] Audit existing accent-filled buttons to use `contrast_ink(accent)`, and use `render_empty_canvas_message` for a serene, unboxed empty state.
+- [ ] Dedicate `[ F1 ]` to the non-blocking shortcut guide (plus `[ F ]` for Fit-to-View in spatial/imaging apps).
