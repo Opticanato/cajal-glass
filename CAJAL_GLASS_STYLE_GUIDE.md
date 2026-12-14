@@ -415,3 +415,16 @@ if bg_drag.dragged() && moved_far {
 - [ ] Keep Row 2 flat (`25 px`), baseline-locked via `paint_baseline_text`, and free of nested `ui.horizontal(...)` calls.
 - [ ] Use `Sense::click_and_drag()` on every pod button/swatch and a `5.0 px` drag threshold on OS window dragging.
 - [ ] Dedicate `[ F ]` to Fit-to-View, `[ F1 ]` to the shortcut guide, and `Right-Drag` / `Space + Drag` to canvas panning.
+
+---
+
+## 7. Real-World Migration Lessons (`v0.1.0` → `v0.2.0`)
+
+Auditing real transitions onto `Cajal Glass` (**ALEPH v0.7** and **Gifbox v0.2**) surfaced five recurring integration bumps that are now solved directly in the crate (`cajal_glass v0.2.0`):
+
+1. **Stock `egui::Visuals` Bleed-Through (`apply_egui_visuals`):** Without syncing `egui::Visuals` (`window_fill`, `panel_fill = TRANSPARENT`, `extreme_bg_color`, `faint_bg_color`, `selection`), popups, scrollbars, and text inputs kept factory `egui` grey/blue styling alongside missing `card_bg`/`subtle_bg`/`border`/`muted_fg` tokens.
+2. **Boilerplate Reinvention for Common Pod Widgets:** Downstream apps each had to write their own `[● Menu]` handle, `draw_color_dot` swatches, `28 × 28 px` icon tiles, compact stepper pills (`◀`/`▶`), and monospace Row 2 badges. `v0.2.0` exports all of these directly (`draw_brand_menu_handle`, `draw_color_dot`, generic `draw_icon_tile`, `draw_compact_step_pill`, `paint_flat_mono_badge`, `draw_shortcut_row`).
+3. **Pill Button Baseline Drift:** `draw_pill_button` previously used `Align2::CENTER_CENTER` while sliders used `row_baseline_y`. Unifying pills onto `paint_baseline_text` ensures pill text (`Fit [ F ]`, `Filled`, `20 fps`) sits flush with slider labels and numeric badges.
+4. **Frameless Shell Plumbing Copied Per App:** 8-direction resize hitboxes, `16 px` rounded rim drawing, `compute_pod_layout` wing-clearance math, and `5 px` OS drag thresholds were duplicated across projects—now consolidated into `handle_frameless_window_chrome`, `paint_rounded_window_rim`, `compute_pod_layout`, and `register_pod_window_drag`.
+5. **Wing Button Ergonomics:** `render_wing_window_controls` now paints the overlapping double-square Restore icon when maximized, exposes shortcut tooltips (`[ F11 ]`, `[ Ctrl+Q ]`), and uses `Sense::click_and_drag()`.
+

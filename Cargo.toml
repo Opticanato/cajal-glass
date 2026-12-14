@@ -1,6 +1,6 @@
 [package]
 name = "cajal-glass"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["Juan Alejandro Oliva Trejo"]
 description = "Cajal Glass (HUD-01) — Minimalist darkfield/archival floating HUD design system and egui widget helpers for scientific desktop apps"
