@@ -2,6 +2,8 @@
 
 A minimalist scientific desktop UI design system and ready-to-use Rust/`egui 0.29` widget crate, pioneered in **Inotation** and battle-tested across **ALEPH**, **Gifbox**, and **Outline (Lamina AG)**.
 
+![Cajal Glass HUD-01 v0.2.0 — Dark Void & Light Archival Showcase](docs/cajal-glass-showcase.png)
+
 Built for microscopy, image segmentation, bio-imaging, statistical plotting, and scientific visualization tools where the specimen canvas owns `100%` of the viewport and controls stay surgical, fast, and distraction-free.
 
 ## What's New in `v0.2.0`

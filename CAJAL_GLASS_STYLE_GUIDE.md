@@ -3,6 +3,8 @@
 
 > **Origin:** Pioneered in **Inotation `v0.4.4`** — crafted for scientists inspecting microscopy images, multi-page TIFFs, segmentation masks, and figures where every pixel of specimen canvas matters and controls must feel surgical, effortless, and distraction-free.
 
+![Cajal Glass HUD-01 v0.2.0 — Dark Void & Light Archival Showcase](docs/cajal-glass-showcase.png)
+
 ---
 
 ## 1. Design Philosophy: Why **Cajal Glass**?
