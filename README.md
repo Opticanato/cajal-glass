@@ -1,6 +1,6 @@
 # Cajal Glass (`HUD-01`)
 
-A minimalist scientific desktop UI design system and ready-to-use Rust/`egui 0.29` widget crate. This GUI was developed for use in apps for our laboratory in the Department of Anatomy and Life Structure in Juntendo University ([www,juntendo.](https://juntendoanatomy.com/))
+A minimalist scientific desktop UI design system and ready-to-use Rust/`egui 0.29` widget crate. This GUI was developed for use in apps for our laboratory in the Department of Anatomy and Life Structure in Juntendo University ([Laboratory Website](https://juntendoanatomy.com/))
 
 ![Cajal Glass HUD-01 v0.2.0 — Dark Void & Light Archival Showcase](docs/cajal-glass-showcase.png)
 
